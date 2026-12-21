@@ -259,6 +259,19 @@
         "StatusCancelled": "已取消"
     },
     "EnableMCP": "啟用 MCP 端點（預設關閉；啟用前請先檢查 API token 範圍與伺服器允許清單）",
+    "History": {
+        "Title": "歷史監控",
+        "Hint": "至少保留一個歷史週期。訪客只能查看 1 天歷史。去重間隔和保留天數在重啟後對整個 TSDB 生效。",
+        "Default": "預設檢視",
+        "Realtime": "即時",
+        "Dedup": "去重間隔（秒）",
+        "Retention": "保留天數",
+        "Saved": "已儲存 · {{dedup_interval}} 秒 · {{retention_days}} 天",
+        "Active": "目前生效 · {{dedup_interval}} 秒 · {{retention_days}} 天",
+        "Disabled": "TSDB 未執行，前台僅提供即時檢視。",
+        "Restart": "待重啟。重啟 Dashboard 後套用已儲存的儲存設定。",
+        "Shorten": "縮短保留期可能在重啟後永久清除較早的 TSDB 資料。確認儲存嗎？"
+    },
     "OnlineStatsDays": "線上統計範圍（天）",
     "OnlineStatsDaysHint": "裝置線上時間段的統計與保留視窗，超出範圍的紀錄會在每日清理時刪除。",
     "ApiTokens": "API Token",

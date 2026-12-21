@@ -36,7 +36,22 @@ import { Link, Navigate } from "react-router-dom"
 import { toast } from "sonner"
 import { z } from "zod"
 
+const periods = ["15m", "1h", "6h", "1d", "7d", "30d"] as const
+const intervals = [5, 10, 15, 30]
 const settingFormSchema = z.object({
+    tsdb: z
+        .object({
+            history_periods: z.array(z.enum(periods)).min(1),
+            default_period: z.string().optional(),
+            dedup_interval: z.number().refine((value) => intervals.includes(value)),
+            retention_days: z.coerce.number().int().min(1).max(65535),
+        })
+        .refine(
+            (value) =>
+                !value.default_period ||
+                value.history_periods.some((period) => period === value.default_period),
+        )
+        .optional(),
     dns_servers: asOptionalField(z.string()),
     ignored_ip_notification: asOptionalField(z.string()),
     ip_change_notification_group_id: z.coerce.number().int().min(0),
@@ -117,7 +132,21 @@ export default function SettingsPage() {
         return <Navigate to="/dashboard/settings/api-tokens" replace />
     }
 
+    const saved = config?.config?.tsdb
+    const active = config?.active_tsdb
+    const pending =
+        active &&
+        saved &&
+        (active.retention_days !== saved.retention_days ||
+            active.dedup_interval !== saved.dedup_interval)
+    const history = form.watch("tsdb")
     const onSubmit = async (values: any) => {
+        if (
+            saved &&
+            values.tsdb?.retention_days < saved.retention_days &&
+            !window.confirm(t("History.Shorten"))
+        )
+            return
         try {
             await updateSettings({
                 ...values,
@@ -559,6 +588,139 @@ export default function SettingsPage() {
                                 </FormItem>
                             )}
                         />
+                        {saved && history && (
+                            <fieldset className="space-y-3 rounded-lg border p-4">
+                                <legend className="px-1 font-medium">{t("History.Title")}</legend>
+                                <p className="text-sm text-muted-foreground">{t("History.Hint")}</p>
+                                <div className="flex flex-wrap gap-4">
+                                    {periods.map((period) => {
+                                        const checked = history.history_periods.includes(period)
+                                        return (
+                                            <Label key={period} className="flex items-center gap-2">
+                                                <Checkbox
+                                                    checked={checked}
+                                                    disabled={
+                                                        checked &&
+                                                        history.history_periods.length === 1
+                                                    }
+                                                    onCheckedChange={(enabled) => {
+                                                        const next = periods.filter((p) =>
+                                                            p === period
+                                                                ? enabled
+                                                                : history.history_periods.includes(
+                                                                      p,
+                                                                  ),
+                                                        )
+                                                        form.setValue(
+                                                            "tsdb.history_periods",
+                                                            next,
+                                                            { shouldDirty: true },
+                                                        )
+                                                        if (
+                                                            !enabled &&
+                                                            history.default_period === period
+                                                        )
+                                                            form.setValue(
+                                                                "tsdb.default_period",
+                                                                "",
+                                                                { shouldDirty: true },
+                                                            )
+                                                    }}
+                                                />
+                                                {period}
+                                            </Label>
+                                        )
+                                    })}
+                                </div>
+                                <div className="grid gap-3 sm:grid-cols-3">
+                                    <div className="space-y-2">
+                                        <Label htmlFor="default-period">
+                                            {t("History.Default")}
+                                        </Label>
+                                        <Select
+                                            value={history.default_period || "realtime"}
+                                            onValueChange={(value) =>
+                                                form.setValue(
+                                                    "tsdb.default_period",
+                                                    value === "realtime" ? "" : value,
+                                                    { shouldDirty: true },
+                                                )
+                                            }
+                                        >
+                                            <SelectTrigger id="default-period">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="realtime">
+                                                    {t("History.Realtime")}
+                                                </SelectItem>
+                                                {history.history_periods.map((period) => (
+                                                    <SelectItem key={period} value={period}>
+                                                        {period}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <div className="space-y-2">
+                                        <Label htmlFor="dedup-interval">{t("History.Dedup")}</Label>
+                                        <Select
+                                            value={String(history.dedup_interval)}
+                                            onValueChange={(value) =>
+                                                form.setValue(
+                                                    "tsdb.dedup_interval",
+                                                    Number(value),
+                                                    { shouldDirty: true },
+                                                )
+                                            }
+                                        >
+                                            <SelectTrigger id="dedup-interval">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                {intervals.map((value) => (
+                                                    <SelectItem key={value} value={String(value)}>
+                                                        {value}
+                                                    </SelectItem>
+                                                ))}
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                    <FormField
+                                        control={form.control}
+                                        name="tsdb.retention_days"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel>{t("History.Retention")}</FormLabel>
+                                                <FormControl>
+                                                    <Input
+                                                        type="number"
+                                                        min={1}
+                                                        max={65535}
+                                                        required
+                                                        {...field}
+                                                    />
+                                                </FormControl>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )}
+                                    />
+                                </div>
+                                <div className="text-sm text-muted-foreground" role="status">
+                                    <p>{t("History.Saved", { ...saved })}</p>
+                                    <p>
+                                        {active
+                                            ? t("History.Active", { ...active })
+                                            : t("History.Disabled")}
+                                    </p>
+                                    {pending && (
+                                        <p className="font-medium text-foreground">
+                                            {t("History.Restart")}
+                                        </p>
+                                    )}
+                                </div>
+                            </fieldset>
+                        )}
                         <Button type="submit">{t("Confirm")}</Button>
                     </form>
                 </Form>

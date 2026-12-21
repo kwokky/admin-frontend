@@ -1,3 +1,4 @@
+import type { ModelTSDBSettings } from "@/types"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
@@ -33,8 +34,11 @@ const h = vi.hoisted(() => ({
             cover: 1,
             ip_change_notification_group_id: 0,
             online_stats_days: 30,
+            tsdb: undefined as ModelTSDBSettings | undefined,
         },
         frontend_templates: [] as unknown[],
+        active_tsdb: undefined as
+            Pick<ModelTSDBSettings, "retention_days" | "dedup_interval"> | undefined,
     },
     updateSettings: vi.fn(),
 }))
@@ -51,9 +55,12 @@ beforeEach(() => {
     h.updateSettings.mockReset()
     h.updateSettings.mockResolvedValue(undefined)
     h.data.config.online_stats_days = 30
+    h.data.config.tsdb = undefined
+    h.data.active_tsdb = undefined
 })
 
 afterEach(() => {
+    vi.restoreAllMocks()
     document.body.innerHTML = ""
 })
 
@@ -108,6 +115,8 @@ test("legacy backend without online_stats_days falls back to 7 and still submits
 
     const payload = h.updateSettings.mock.calls[0][0] as Record<string, unknown>
     expect(payload.online_stats_days).toBe(7)
+    expect(payload.tsdb).toBeUndefined()
+    expect(screen.queryByText("History.Title")).toBeNull()
 })
 
 test("valid submit carries the field in the payload", async () => {
@@ -115,4 +124,42 @@ test("valid submit carries the field in the payload", async () => {
     await submitWithDays("90")
     await waitFor(() => expect(h.updateSettings).toHaveBeenCalled())
     expect(h.updateSettings.mock.calls[0][0]).toMatchObject({ online_stats_days: 90 })
+})
+
+test("history choices preserve a valid default and display pending storage changes", async () => {
+    h.data.config.tsdb = {
+        history_periods: ["1h", "1d"],
+        default_period: "1h",
+        dedup_interval: 5,
+        retention_days: 30,
+    }
+    h.data.active_tsdb = { dedup_interval: 30, retention_days: 30 }
+    await renderSettings()
+    expect(screen.getByText("History.Restart")).toBeTruthy()
+    fireEvent.click(screen.getByRole("checkbox", { name: "1h" }))
+    expect(screen.getByRole("checkbox", { name: "1d" }).hasAttribute("disabled")).toBe(true)
+    expect(screen.getByRole("combobox", { name: "History.Default" }).textContent).toBe(
+        "History.Realtime",
+    )
+    fireEvent.click(screen.getByRole("checkbox", { name: "15m" }))
+    await submitWithDays("30")
+    expect(h.updateSettings.mock.calls[0][0].tsdb).toEqual({
+        ...h.data.config.tsdb,
+        default_period: "",
+        history_periods: ["15m", "1d"],
+    })
+})
+
+test("shorter retention needs confirmation before submission", async () => {
+    h.data.config.tsdb = { history_periods: ["1d"], dedup_interval: 30, retention_days: 30 }
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false)
+    await renderSettings()
+    expect(screen.getByText("History.Disabled")).toBeTruthy()
+    fireEvent.change(screen.getByLabelText("History.Retention"), { target: { value: "14" } })
+    await submitWithDays("30")
+    expect(confirm).toHaveBeenCalledWith("History.Shorten")
+    expect(h.updateSettings).not.toHaveBeenCalled()
+    confirm.mockReturnValue(true)
+    await submitWithDays("30")
+    expect(h.updateSettings.mock.calls[0][0].tsdb.retention_days).toBe(14)
 })

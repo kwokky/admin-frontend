@@ -704,7 +704,15 @@ export interface ModelServiceResponseItem {
     up: number[]
 }
 
+export interface ModelTSDBSettings {
+    history_periods: string[]
+    default_period?: string
+    dedup_interval: number
+    retention_days: number
+}
+
 export interface ModelSetting {
+    tsdb?: ModelTSDBSettings
     admin_template: string
     /** Agent真实IP */
     agent_real_ip_header: string
@@ -743,6 +751,7 @@ export interface ModelSetting {
 }
 
 export interface ModelSettingForm {
+    tsdb?: ModelTSDBSettings
     /** Agent真实IP */
     agent_real_ip_header?: string
     cover: number
@@ -772,6 +781,7 @@ export interface ModelSettingForm {
 }
 
 export interface ModelSettingResponse {
+    active_tsdb?: Pick<ModelTSDBSettings, "dedup_interval" | "retention_days">
     config: ModelSetting
     frontend_templates: ModelFrontendTemplate[]
     version: string
